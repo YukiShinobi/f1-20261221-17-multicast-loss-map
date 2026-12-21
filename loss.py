@@ -26,8 +26,6 @@ def number(s):
     return int(s)
 
 
-
-
 def ranges(sequences, labels):
     """Group adjacent sender positions, even across the counter wrap."""
     out = []
@@ -42,12 +40,8 @@ def ranges(sequences, labels):
     return out
 
 
-def analyze(sender, captures, budget_us, modulus=65536, at_us=None):
-    if not 2 <= len(captures) <= 16 or len({p.stem for p in captures}) != len(captures):
-        raise ValueError("supply 2–16 receivers with distinct file stems")
-    if modulus < 2 or budget_us < 0 or (at_us is not None and at_us < 0):
-        raise ValueError("check counter modulus, budget and snapshot time")
-    hashes, sent, position = {}, {}, {}
+def read_sender(sender, modulus, hashes):
+    sent = {}
     previous = None
     for code, stamp in rows(sender, "seq sent_us", hashes):
         seq, time = number(code), number(stamp)
@@ -55,25 +49,41 @@ def analyze(sender, captures, budget_us, modulus=65536, at_us=None):
             raise ValueError("ambiguous sequence, split the capture into shorter windows")
         if previous is not None and (time < sent[previous] or seq != (previous + 1) % modulus):
             raise ValueError("sender must be consecutive in send order")
-        position[seq] = len(sent)
         sent[seq] = time
         previous = seq
     if not sent:
         raise ValueError("empty sender log")
+    return sent
 
+
+def receipts(path, sent, hashes):
+    """Validate every arrival, including copies that a consumer might discard."""
+    last = -1
+    for code, stamp in rows(path, "seq received_us", hashes):
+        seq, time = number(code), number(stamp)
+        if seq not in sent or time < sent[seq] or time < last:
+            raise ValueError(f"{path}: unknown sequence or inconsistent clock/order")
+        last = time
+        yield seq, time
+
+
+def analyze(sender, captures, budget_us, modulus=65536, at_us=None):
+    if not 2 <= len(captures) <= 16 or len({p.stem for p in captures}) != len(captures):
+        raise ValueError("supply 2–16 receivers with distinct file stems")
+    if modulus < 2 or budget_us < 0 or (at_us is not None and at_us < 0):
+        raise ValueError("check counter modulus, budget and snapshot time")
+    hashes = {}
+    sent = read_sender(sender, modulus, hashes)
+    position = {seq: index for index, seq in enumerate(sent)}
     # In a snapshot, only score packets whose delivery budget has elapsed.
     due = [s for s in sent if at_us is None or sent[s] + budget_us <= at_us]
     seen, on_time, stats = {}, {}, {}
     for path in sorted(captures):
         name = path.stem
         arrivals = {}
-        high = last = -1
+        high = -1
         duplicates = reordered = 0
-        for code, stamp in rows(path, "seq received_us", hashes):
-            seq, time = number(code), number(stamp)
-            if seq not in sent or time < sent[seq] or time < last:
-                raise ValueError(f"{path}: unknown sequence or inconsistent clock/order")
-            last = time
+        for seq, time in receipts(path, sent, hashes):
             if at_us is not None and time > at_us:
                 continue
             if seq in arrivals:
