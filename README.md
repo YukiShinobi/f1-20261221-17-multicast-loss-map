@@ -32,3 +32,30 @@ Keep private inputs in the ignored `local/` folder. Record one stream on a share
 - Without a snapshot, assume collection finished after all deadlines. At `--at-us`, loss and pair statistics include only packets already due. Arrival diagnostics include everything received through that instant. All timestamps must be nonnegative integers.
 
 The bundled logs are invented for this exercise. Use only recordings you have permission to analyse. [See the broader synthetic motorsport demo](https://yuki-motorsport-lab.vercel.app/).
+
+## Can the selected pair meet the handoff deadline?
+
+The [garage fibre study](https://github.com/YukiShinobi/f1-20261221-01-garage-fibre-map/pull/1) compares which receivers share a cable. Here we take its garage and wall pairing and ask how much delay an ordered output can afford. Run these commands on the bundled synthetic logs. The study and relay both run independently.
+
+```sh
+python relay.py sender.csv garage.csv wall.csv --budget-us 100 --delays-us 10 50 --service-us 10
+python relay.py sender.csv garage.csv wall.csv --budget-us 100 --delays-us 10 51 --service-us 10
+python relay.py sender.csv garage.csv wall.csv --budget-us 100 --delays-us 10 50 --service-us 10 --blackout wall 0 60
+```
+
+| Case | Delivered by deadline | Evidence in the ledger |
+| --- | ---: | --- |
+| Instant pair, no output cost | 6/7 | Packet 0 is absent on both paths. |
+| Wall forwarding takes 50 µs | 6/7 | Packet 1 arrives at 440 µs and finishes exactly at 500 µs. |
+| Wall forwarding takes 51 µs | 5/7 | Packet 1 cannot start its 10 µs write by 490 µs. |
+| Wall silent from 0 to just before 60 µs, 50 µs forwarding | 5/7 | Packet 65533's second copy at 60 µs survives but finishes too late to qualify. |
+
+**How to read the JSON.** The two forwarding delays follow the file order. The first copy ready after forwarding wins, breaking ties by filename stem. One writer serves packets in sender order. It waits until the last possible start before skipping a missing packet, and an earlier write continues uninterrupted. An exact deadline counts. Each ledger row shows the decision, waiting time and remaining slack when delivered. An unusable copy takes precedence over a busy writer in the reason codes.
+
+**Try a transient failure.** A blackout removes arrivals on one named path in the half-open interval [start, end) before duplicate removal. Copies already in transit continue. The impact section compares sequence IDs with the uninterrupted run using the same delays and service. A dropped write can free space for a later one. The ideal comparison uses the surviving receipts with zero overhead.
+
+**Explain the limit in an interview.** Work backwards from the last deadline and reserve space for every recoverable packet. This gives the latest safe start for each write, even when a burst leaves several packets due at once. Wherever the other path cannot meet that start, the selected path has to. The smallest remaining allowance is its maximum absolute delay. In the example the garage has no packet 1, so speeding it up cannot fix that miss.
+
+The two limits each hold the other path fixed. Do not increase both at once based on independent limits. A negative margin shows how far the setting exceeds the bound. An impossible result means that adjusting that path alone cannot retain every ideal delivery. An unneeded path can be arbitrarily slow under those assumptions. No targets means neither path has any timely packets.
+
+This AI-assisted offline model assumes a complete capture, nonnegative integer microseconds, constant delays, unlimited buffering and one writer. It cannot infer actual switch queues or clock drift. The shared CSV reader preserves the original snapshot interface. Run `python -m unittest -v` for 15 tests including 500 seeded burst scenarios checked against a separate, microsecond-by-microsecond simulation and exhaustive small delay sweeps.
