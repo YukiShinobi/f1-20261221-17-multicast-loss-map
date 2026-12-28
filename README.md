@@ -1,3 +1,5 @@
+> **Portfolio review — 28 December 2026:** The review replays ordered relay service and forwarding delays. With a 10 µs writer, changing one path from 50 to 51 µs loses a packet that otherwise meets the synthetic deadline. This isolates a forwarding bottleneck rather than testing a live network. Implementation review: [#1](https://github.com/YukiShinobi/f1-20261221-17-multicast-loss-map/pull/1). GitHub Actions passed for the reviewed heads at the time of this documentation update. Review changes are not part of the default branch until integrated.
+
 # Multicast loss map
 
 Which missing timing packets can a second receiver recover? In this synthetic capture, the garage and factory each miss three packets. Combined, they deliver six of seven on time. Packet **0** is absent everywhere.
